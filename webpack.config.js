@@ -23,9 +23,31 @@ module.exports = (env, argv) => {
   const sassRegex = /\.(scss|sass)$/;
   const lessRegex = /\.less$/;
 
+  // Set DREAMVIEW_NO_CACHE=1 to bypass every build cache for a single run:
+  // webpack module/loader cache, babel-loader transpile cache and ESLint results.
+  const useCache = process.env.DREAMVIEW_NO_CACHE !== '1';
+
 
   return {
     context: path.join(__dirname, 'src'),
+
+    // Webpack defaults to `cache: false` in production mode, so every build
+    // would re-parse, re-transpile, re-minify and re-generate everything from
+    // scratch. Persist the module graph and loader results on disk instead.
+    // Terser and favicons-webpack-plugin store their own results in this same
+    // cache, so they are reused as well. Changing any file listed in
+    // buildDependencies invalidates the whole cache.
+    cache: useCache ? {
+      type: 'filesystem',
+      buildDependencies: {
+        config: [
+          __filename,
+          path.join(__dirname, '.babelrc.js'),
+          path.join(__dirname, 'package.json'),
+          path.join(__dirname, 'yarn.lock'),
+        ],
+      },
+    } : false,
 
     entry: {
       app: './app.js',
@@ -70,6 +92,9 @@ module.exports = (env, argv) => {
             {
               loader: 'babel-loader',
               options: {
+                // Keep transpiled sources in node_modules/.cache/babel-loader.
+                cacheDirectory: useCache,
+                cacheCompression: false,
                 presets: [
                   '@babel/preset-env',
                   '@babel/preset-react'],
@@ -216,6 +241,8 @@ module.exports = (env, argv) => {
             {
               loader: 'babel-loader',
               options: {
+                cacheDirectory: useCache,
+                cacheCompression: false,
                 presets: ['@babel/preset-env'],
               },
             }],
@@ -298,6 +325,12 @@ module.exports = (env, argv) => {
         // 仅针对变更文件
         lintDirtyModulesOnly: true,
         extensions: ['js', 'jsx'],
+        // Reuse lint results across builds. Keys are forwarded to ESLint and
+        // include the file hash, ESLint/Node versions and the resolved config,
+        // so editing .eslintrc invalidates them automatically.
+        cache: useCache,
+        cacheLocation: path.join(__dirname, 'node_modules/.cache/eslint/.eslintcache'),
+        cacheStrategy: 'content',
       }),
       // Generate the actual html from the hbs.
       new HtmlWebpackPlugin({
