@@ -218,6 +218,11 @@ class Renderer {
 
     // Orbit control for moving map
     this.controls = new THREE.OrbitControls(this.camera, this.renderer.domElement);
+    // While a plugin holds the interaction lease the camera stays locked
+    // top-down: rotation is disabled (zoom/pan stay usable so the operator
+    // can still reach far-away pick points), and adjustCamera must not
+    // re-enable rotation behind the lease's back.
+    this.pluginInteractionLease_ = false;
     this.controls.enabled = false;
 
     // handler for route editing with mouse down events
@@ -383,8 +388,18 @@ class Renderer {
     this.controls.minPolarAngle = 0;
     this.controls.maxPolarAngle = Math.PI / 2;
     this.controls.enabled = true;
-    this.controls.enableRotate = enableRotate;
+    this.controls.enableRotate = enableRotate && !this.pluginInteractionLease_;
     this.controls.update();
+  }
+
+  setPluginInteractionLease(active) {
+    if (this.pluginInteractionLease_ === active) {
+      return;
+    }
+    this.pluginInteractionLease_ = active;
+    // Entering: snap to the top-down Map pose with rotation locked.
+    // Leaving: the host restores whatever view the operator had before.
+    this.enableOrbitControls(!active);
   }
 
   enableOrbitControls(enableRotate) {
@@ -415,7 +430,7 @@ class Renderer {
     }
 
     if (povChanged && targetPov === 'Map' && this.controls.enabled) {
-      this.controls.enableRotate = !routeEditingActive;
+      this.controls.enableRotate = !routeEditingActive && !this.pluginInteractionLease_;
       this.lastCameraPov = targetPov;
       this.cameraTransition = null;
       return;
@@ -425,7 +440,7 @@ class Renderer {
       this.controls.enabled = false;
       this.applyCameraPose(pose);
       if (targetPov === 'Map') {
-        this.activateOrbitControls(pose, !routeEditingActive);
+        this.activateOrbitControls(pose, !routeEditingActive && !this.pluginInteractionLease_);
       }
       this.lastCameraPov = targetPov;
       this.cameraTransition = null;
@@ -475,7 +490,7 @@ class Renderer {
         this.cameraTransition = null;
         this.applyCameraPose(pose);
         if (targetPov === 'Map') {
-          this.activateOrbitControls(pose, !routeEditingActive);
+          this.activateOrbitControls(pose, !routeEditingActive && !this.pluginInteractionLease_);
         }
       }
       return;
@@ -485,7 +500,7 @@ class Renderer {
       this.controls.enabled = false;
       this.applyCameraPose(pose);
     } else if (this.controls.enabled) {
-      this.controls.enableRotate = !routeEditingActive;
+      this.controls.enableRotate = !routeEditingActive && !this.pluginInteractionLease_;
     }
   }
 

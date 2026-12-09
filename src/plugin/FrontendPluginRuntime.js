@@ -22,7 +22,7 @@ class FrontendPluginRuntime {
       throw new Error(`Plugin does not provide a frontend: ${plugin.id}`);
     }
     const context = getPluginHostContext(plugin);
-    const module = await loadRemoteModule(plugin.frontend, plugin.frontend.entryModule);
+    const module = await loadRemoteModule(plugin.frontend, plugin.frontend.entryModule, plugin.version);
     const extensionPackage = normalizeExport(module);
     if (extensionPackage && extensionPackage.activate) {
       await extensionPackage.activate(context);
@@ -58,7 +58,7 @@ class FrontendPluginRuntime {
     const record = await this.activatePackage(plugin);
     record.context.beginSurface();
     try {
-      const module = await loadRemoteModule(contribution.frontend, contribution.module);
+      const module = await loadRemoteModule(contribution.frontend, contribution.module, contribution.pluginVersion);
       const extension = normalizeExport(module);
       await this.activateExtension(record, extension);
       if (extension && extension.onEnter) {
@@ -113,7 +113,7 @@ class FrontendPluginRuntime {
       frontend: panel.frontend,
     };
     const record = await this.activatePackage(plugin);
-    const module = await loadRemoteModule(panel.frontend, panel.module);
+    const module = await loadRemoteModule(panel.frontend, panel.module, panel.pluginVersion);
     const extension = normalizeExport(module);
     await this.activateExtension(record, extension);
     return { extension, context: record.context };

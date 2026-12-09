@@ -24,7 +24,7 @@ class InteractionManager {
       STORE.setOptionStatus('showRouteEditingBar', false);
     }
     STORE.options.selectCamera('Map');
-    RENDERER.enableOrbitControls(false);
+    RENDERER.setPluginInteractionLease(true);
     const token = ++this.sequence;
     this.active = {
       pluginId,
@@ -149,7 +149,7 @@ class InteractionManager {
     if (canvas) {
       canvas.style.cursor = '';
     }
-    RENDERER.enableOrbitControls(true);
+    RENDERER.setPluginInteractionLease(false);
     if (active.previousCameraAngle) {
       STORE.options.selectCamera(active.previousCameraAngle);
     }

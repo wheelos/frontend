@@ -1,8 +1,12 @@
 const scriptPromises = new Map();
 const modulePromises = new Map();
 
-function loadScript(url, remoteName) {
-  const key = `${remoteName}:${url}`;
+function loadScript(url, remoteName, version) {
+  // Cache bust by plugin version: remote entry filenames are fixed, so HTTP
+  // caches keep serving a stale entry long after redeployment.
+  const bust = version ? `?v=${encodeURIComponent(version)}` : '';
+  const cacheBustedUrl = `${url}${bust}`;
+  const key = `${remoteName}:${cacheBustedUrl}`;
   if (scriptPromises.has(key)) {
     return scriptPromises.get(key);
   }
@@ -13,11 +17,11 @@ function loadScript(url, remoteName) {
       return;
     }
     const script = document.createElement('script');
-    script.src = url;
+    script.src = cacheBustedUrl;
     script.async = true;
     script.dataset.dvPluginRemote = remoteName;
     script.onload = resolve;
-    script.onerror = () => reject(new Error(`Failed to load plugin frontend: ${url}`));
+    script.onerror = () => reject(new Error(`Failed to load plugin frontend: ${cacheBustedUrl}`));
     document.head.appendChild(script);
   });
   scriptPromises.set(key, promise);
@@ -31,13 +35,13 @@ function loadScript(url, remoteName) {
   return promise;
 }
 
-export async function loadRemoteModule(frontend, exposedModule) {
-  const cacheKey = `${frontend.remoteName}:${frontend.remoteEntry}:${exposedModule}`;
+export async function loadRemoteModule(frontend, exposedModule, version) {
+  const cacheKey = `${frontend.remoteName}:${frontend.remoteEntry}:${exposedModule}:${version || ''}`;
   if (modulePromises.has(cacheKey)) {
     return modulePromises.get(cacheKey);
   }
   const promise = (async () => {
-    await loadScript(frontend.remoteEntry, frontend.remoteName);
+    await loadScript(frontend.remoteEntry, frontend.remoteName, version);
     const container = window[frontend.remoteName];
     if (!container) {
       throw new Error(`Plugin container was not registered: ${frontend.remoteName}`);
