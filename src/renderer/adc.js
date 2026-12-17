@@ -23,6 +23,18 @@ const CAR_PROPERTIES = {
   },
 };
 
+// Offset of the scaled car model relative to the localization point, along
+// the heading. The model is authored for the default vehicle with its
+// origin at the rear axle, `frontEdgeToOrigin` behind the nose. Scaling
+// alone keeps that origin on the localization point, which leaves the nose
+// and tail at the default vehicle's proportions. Shifting the model back by
+// this amount lands its nose and tail on the configured front and rear
+// edges of the vehicle.
+function carModelOriginShift(vehicleParam, defaultSize, frontEdgeToOrigin) {
+  const lengthScale = vehicleParam.length / defaultSize.length;
+  return frontEdgeToOrigin * lengthScale - vehicleParam.frontEdgeToCenter;
+}
+
 const RSS_UNSAFE_MESH = drawImage(iconRssUnsafe, 1.5, 1.5);
 const RSS_UNSAFE_MARKER_OFFSET = {
   x: 1,
@@ -142,6 +154,7 @@ export default class AutoDrivingCar {
     this.mesh = null;
     this.name = name;
     this.desiredScale = null;
+    this.frontEdgeToOrigin = 0;
     this.rssUnsafeMarker = RSS_UNSAFE_MESH;
     this.rssUnsafeMarker.visible = false;
     scene.add(this.rssUnsafeMarker);
@@ -157,6 +170,9 @@ export default class AutoDrivingCar {
     // This call is asynchronous.
     loadObject(properties.carMaterial, carObject, { x: 1, y: 1, z: 1 }, (object) => {
       this.mesh = object;
+      // Measure the model before it is scaled or rotated: it sits at the
+      // origin with its nose toward +x.
+      this.frontEdgeToOrigin = new THREE.Box3().setFromObject(this.mesh).max.x;
       if (this.name === 'adc') {
         styleAdcMesh(this.mesh);
       }
@@ -182,10 +198,16 @@ export default class AutoDrivingCar {
       return;
     }
 
-    this.mesh.position.set(position.x, position.y, 0);
+    const shift = carModelOriginShift(
+      STORE.hmi.vehicleParam, STORE.hmi.defaultVehicleSize, this.frontEdgeToOrigin,
+    );
+    const carX = position.x - shift * Math.cos(pose.heading);
+    const carY = position.y - shift * Math.sin(pose.heading);
+
+    this.mesh.position.set(carX, carY, 0);
     this.mesh.rotation.y = pose.heading;
     if (this.contactShadow) {
-      this.contactShadow.position.set(position.x, position.y, 0.025);
+      this.contactShadow.position.set(carX, carY, 0.025);
       this.contactShadow.rotation.z = pose.heading;
       this.contactShadow.visible = this.mesh.visible;
     }
@@ -208,5 +230,10 @@ export default class AutoDrivingCar {
       return;
     }
     this.mesh.scale.set(x, y, z);
+    if (this.contactShadow) {
+      // The shadow is a flat ellipse whose x axis runs along the car, so it
+      // follows the length and width scales only.
+      this.contactShadow.scale.set(x, z, 1);
+    }
   }
 }
