@@ -1,6 +1,6 @@
 {
   "name": "dreamview",
-  "version": "6.1.0",
+  "version": "6.2.0",
   "description": "Visualization of the Apollo simulator.",
   "main": "app.js",
   "author": "adu-sim",
