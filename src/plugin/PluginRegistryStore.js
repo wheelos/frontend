@@ -3,6 +3,7 @@ import {
 } from 'mobx';
 
 import { pluginHttpUrl } from './url';
+import mergeWorkspaceLayout from './WorkspaceLayout';
 
 const READY_STATES = new Set(['READY', 'DEGRADED']);
 const CONTRIBUTION_KINDS = ['apps', 'workspaces', 'panels'];
@@ -17,7 +18,7 @@ function contributionKey(pluginId, kind, contributionId) {
   return `${pluginId}/${kind}/${contributionId}`;
 }
 
-function normalizeContribution(plugin, kind, contribution) {
+function normalizeContribution(plugin, kind, contribution, options) {
   const normalized = {
     ...contribution,
     kind,
@@ -34,10 +35,9 @@ function normalizeContribution(plugin, kind, contribution) {
   }
   const policy = normalized.availabilityPolicy || 'disable-when-unavailable';
   const backendReady = !normalized.requiresBackend || READY_STATES.has(plugin.state);
-  normalized.disabled = !backendReady;
-  normalized.visible = policy === 'always-show'
-    || backendReady
-    || policy === 'disable-when-unavailable';
+  normalized.disabled = !backendReady || options.isPageDisabled(normalized.key);
+  normalized.visible = options.isPageVisible(normalized.key)
+    && (policy === 'always-show' || backendReady || policy === 'disable-when-unavailable');
   return normalized;
 }
 
@@ -51,6 +51,10 @@ export default class PluginRegistryStore {
   @observable revision = 0;
 
   @observable activeSurface = null;
+
+  @observable activation = 0;
+
+  layoutOwner = null;
 
   @observable activeExtension = null;
 
@@ -115,7 +119,9 @@ export default class PluginRegistryStore {
       CONTRIBUTION_KINDS.forEach((kind) => {
         const entries = plugin.contributions && plugin.contributions[kind];
         if (isContributionList(entries)) {
-          entries.forEach((entry) => result.push(normalizeContribution(plugin, kind, entry)));
+          entries.forEach((entry) => result.push(
+            normalizeContribution(plugin, kind, entry, this.rootStore.options),
+          ));
         }
       });
     });
@@ -137,13 +143,20 @@ export default class PluginRegistryStore {
     return this.getContribution(pluginId, 'panels', panelId);
   }
 
+  canOpenSurface(contribution) {
+    return contribution && !contribution.disabled && contribution.kind !== 'panels'
+      && !this.rootStore.options.isPageDisabled(contribution.key);
+  }
+
   @action openSurface(contribution, options = {}) {
-    if (!contribution || contribution.disabled) {
+    if (!this.canOpenSurface(contribution)) {
       return false;
     }
     this.rootStore.closeBuiltinSurfaces();
     this.closePanel();
+    this.resetActivation();
     this.activeSurface = contribution;
+    this.extensionLoading = true;
     this.activeExtension = null;
     this.activeSlots = [];
     this.extensionError = '';
@@ -156,6 +169,7 @@ export default class PluginRegistryStore {
           + `/${contribution.pluginId}/${contribution.id}`;
       window.history.pushState({ pluginContribution: contribution.key }, '', route);
     }
+    this.activeUrl = window.location.href;
     return true;
   }
 
@@ -164,7 +178,9 @@ export default class PluginRegistryStore {
       return;
     }
     this.closePanel();
+    this.resetActivation();
     this.activeSurface = null;
+    this.activeUrl = null;
     this.activeExtension = null;
     this.activeSlots = [];
     this.extensionLoading = false;
@@ -196,7 +212,10 @@ export default class PluginRegistryStore {
   }
 
   async requestOpenSurface(contribution, options = {}) {
-    if (this.activeSurface && this.activeSurface.key === (contribution && contribution.key)) {
+    if (!this.canOpenSurface(contribution)) {
+      return false;
+    }
+    if (this.activeSurface && this.activeSurface.key === contribution.key) {
       return true;
     }
     if (!(await this.canLeaveActiveSurface())) {
@@ -213,20 +232,69 @@ export default class PluginRegistryStore {
     return true;
   }
 
+  resetActivation() {
+    this.activation += 1;
+    this.layoutOwner = null;
+    this.rootStore.dimension.workspaceLayout = null;
+  }
+
+  @action acquireLayout(pluginId, key, activation, initial) {
+    const active = this.activeSurface;
+    if (!active || active.kind !== 'workspaces' || active.pluginId !== pluginId
+        || active.key !== key || activation !== this.activation || this.extensionError) {
+      throw new Error('Workspace activation is no longer active');
+    }
+    if (this.layoutOwner) {
+      throw new Error('Workspace already owns a layout lease');
+    }
+    const owner = { layout: mergeWorkspaceLayout({}, initial) };
+    this.layoutOwner = owner;
+    this.applyLayout();
+    return {
+      update: action((patch) => {
+        if (this.layoutOwner !== owner) {
+          throw new Error('Workspace layout lease has expired');
+        }
+        owner.layout = mergeWorkspaceLayout(owner.layout, patch);
+        this.applyLayout();
+        return owner.layout;
+      }),
+      release: action(() => {
+        if (this.layoutOwner === owner) {
+          this.layoutOwner = null;
+          this.applyLayout();
+        }
+      }),
+    };
+  }
+
+  applyLayout() {
+    const { dimension } = this.rootStore;
+    const layout = this.layoutOwner && !this.extensionLoading ? this.layoutOwner.layout : null;
+    if (dimension.workspaceLayout !== layout) {
+      dimension.workspaceLayout = layout;
+      dimension.update();
+    }
+  }
+
   @action setActiveExtension(extension, slots) {
     this.activeExtension = extension;
     this.activeSlots = Array.isArray(slots) ? slots : [];
     this.extensionLoading = false;
     this.extensionError = '';
+    this.applyLayout();
   }
 
-  @action setExtensionLoading(loading) {
-    this.extensionLoading = loading;
-  }
-
-  @action setExtensionError(error) {
+  @action setExtensionError(activation, error) {
+    if (activation !== this.activation || !this.activeSurface) {
+      return;
+    }
     this.extensionLoading = false;
-    this.extensionError = error && (error.message || String(error));
+    this.extensionError = (error && error.message) || String(error) || 'Plugin failed';
+    this.activeExtension = null;
+    this.activeSlots = [];
+    this.layoutOwner = null;
+    this.applyLayout();
   }
 
   @action openPanel(pluginId, panelId, initialConfig) {
@@ -276,7 +344,15 @@ export default class PluginRegistryStore {
       return;
     }
     const path = window.location.pathname;
-    const match = this.contributions.find((item) => item.route === path);
+    const match = this.contributions.find((item) => item.kind !== 'panels' && item.route === path);
+    if (match && this.rootStore.options.isPageDisabled(match.key)) {
+      // A blocked history entry must not tear down an open editor or load a remote.
+      const active = this.activeSurface;
+      window.history.replaceState(
+        active ? { pluginContribution: active.key } : {}, '', this.activeUrl || '/',
+      );
+      return;
+    }
     if (match && !match.disabled
       && (!this.activeSurface || this.activeSurface.key !== match.key)) {
       this.openSurface(match, { fromHistory: true });

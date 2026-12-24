@@ -28,6 +28,7 @@ export default class Options {
 
     constructor() {
       this.cameraAngleNames = null;
+      this.navigation = Object.freeze({});
       this.mainSideBarOptions = [
         'showTasks',
         'showModuleController',
@@ -50,11 +51,26 @@ export default class Options {
       this.togglesToHide = observable(togglesToHide);
     }
 
+    @action configureNavigation(policy) {
+      this.navigation = policy;
+      [...this.mainSideBarOptions, ...this.secondarySideBarOptions].forEach((name) => {
+        if (!this.isPageVisible(name)) this[name] = false;
+      });
+    }
+
+    isPageVisible(name) {
+      return !this.navigation[name] || this.navigation[name] === 'visible';
+    }
+
+    isPageDisabled(name) {
+      return this.navigation[name] === 'disabled';
+    }
+
     @action resetOptions() {
       const options = {};
       for (const name in PARAMETERS.options) {
         let defaultValue = PARAMETERS.options[name].default;
-        if (OFFLINE_PLAYBACK && name === 'showTasks') {
+        if (!this.isPageVisible(name) || (OFFLINE_PLAYBACK && name === 'showTasks')) {
           defaultValue = false;
         }
         if (OFFLINE_PLAYBACK && name === 'showPositionShadow') {
@@ -118,6 +134,7 @@ export default class Options {
     }
 
     @action toggle(option, isCustomized) {
+      if (!isCustomized && !this[option] && this.isPageDisabled(option)) return;
       if (isCustomized) {
         this.customizedToggles.set(option, !this.customizedToggles.get(option));
       } else {

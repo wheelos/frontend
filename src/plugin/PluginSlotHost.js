@@ -3,7 +3,8 @@ import { inject, observer } from 'mobx-react';
 
 import PluginErrorBoundary from './PluginErrorBoundary';
 
-function renderSlot(slot, props) {
+// Invoke plugin code underneath the boundary, including function-style slots.
+const SlotContent = observer(({ slot, slotProps: props }) => {
   if (slot.render) {
     return slot.render(props);
   }
@@ -11,13 +12,34 @@ function renderSlot(slot, props) {
     return React.createElement(slot.component, props);
   }
   return null;
-}
+});
 
 @inject('store') @observer
 export default class PluginSlotHost extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { measured: null };
+  }
+
+  observeDock = (node) => {
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
+    }
+    if (node && typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(([entry]) => {
+        const { width, height } = entry.contentRect;
+        const { store } = this.props;
+        const { pane, main } = store.dimension;
+        this.setState({ measured: { width, height }, targetHeight: pane.height - main.height });
+      });
+      this.resizeObserver.observe(node);
+    }
+  };
+
   render() {
     const { pluginRegistry, dimension, options } = this.props.store;
-    const active = pluginRegistry.activeSurface;
+    const { activeSurface: active, activation } = pluginRegistry;
     if (!active || active.kind !== 'workspaces') {
       return null;
     }
@@ -65,10 +87,13 @@ export default class PluginSlotHost extends React.Component {
     if (!slots.length) {
       return null;
     }
+    const { measured, targetHeight } = this.state;
+    const measureDock = showsLifecycleState && dimension.workspaceLayout;
+    const dockHeight = dimension.pane.height - dimension.main.height;
     const slotProps = {
-      width: this.props.slot === 'bottomDock' ? dimension.main.width : dimension.scene.width,
-      height: this.props.slot === 'bottomDock'
-        ? dimension.pane.height - dimension.main.height : dimension.scene.height,
+      width: showsLifecycleState ? dimension.main.width : dimension.scene.width,
+      height: showsLifecycleState ? dockHeight : dimension.scene.height,
+      ...(measureDock && targetHeight === dockHeight && measured),
       visible: true,
       theme: options.themeMode,
       contribution: active,
@@ -76,15 +101,17 @@ export default class PluginSlotHost extends React.Component {
     return (
       <div
         className={className}
+        ref={measureDock ? this.observeDock : null}
         data-dv-plugin={active.pluginId}
       >
         {slots.map((slot, index) => (
           <PluginErrorBoundary
-            key={`${active.key}-${this.props.slot}-${index}`}
+            key={`${activation}-${this.props.slot}-${index}`}
             pluginId={active.pluginId}
+            onError={(error) => pluginRegistry.setExtensionError(activation, error)}
             onClose={() => pluginRegistry.closeSurface()}
           >
-            {renderSlot(slot, slotProps)}
+            <SlotContent slot={slot} slotProps={slotProps} />
           </PluginErrorBoundary>
         ))}
       </div>

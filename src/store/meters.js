@@ -2,6 +2,8 @@ import {
   observable, computed, action, runInAction,
 } from 'mobx';
 
+const TELEMETRY_TTL_MS = 2000;
+
 function roundToOneDecimal(percent) {
   return Math.round(percent * 10) / 10;
 }
@@ -56,7 +58,37 @@ export default class Meters {
 
     @observable turnSignal = '';
 
+    @observable telemetryFresh = false;
+
+    @action expireTelemetry() {
+      clearTimeout(this.expiryTimer);
+      this.telemetryFresh = false;
+      this.lastFrame = null;
+    }
+
+    updateFreshness(world) {
+      const car = world.autoDrivingCar;
+      const delay = world.delay && world.delay.chassis;
+      if (!car || !Number.isFinite(car.speed) || car.disengageType === undefined
+          || !Number.isFinite(delay) || delay < 0 || delay >= TELEMETRY_TTL_MS) {
+        this.expireTelemetry();
+        return;
+      }
+      // Duplicate snapshots cannot extend the lifetime of a stopped stream.
+      const frame = world.sequenceNum === undefined ? world.timestamp : world.sequenceNum;
+      if (frame === this.lastFrame) {
+        return;
+      }
+      this.lastFrame = frame;
+      this.telemetryFresh = true;
+      clearTimeout(this.expiryTimer);
+      this.expiryTimer = setTimeout(() => {
+        runInAction(() => { this.telemetryFresh = false; });
+      }, TELEMETRY_TTL_MS - delay);
+    }
+
     @action update(world) {
+      this.updateFreshness(world);
       if (world.autoDrivingCar) {
         if (world.autoDrivingCar.throttlePercentage !== undefined) {
           this.throttlePercent = roundToOneDecimal(world.autoDrivingCar.throttlePercentage);

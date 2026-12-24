@@ -15,8 +15,10 @@ export default class StatusBar extends React.Component {
   render() {
     const {
       meters, trafficSignal, showNotification,
-      showPlanningRSSInfo, monitor, cameraAngle,
+      showPlanningRSSInfo, monitor, cameraAngle, layout,
     } = this.props;
+    const compact = layout && layout.telemetry === 'compact';
+    const speed = compact && meters.telemetryFresh ? Math.round(meters.speed * 3.6) : '—';
     const cameraClass = `camera-${String(cameraAngle || 'Default').toLowerCase()}`;
 
     return (
@@ -31,43 +33,53 @@ export default class StatusBar extends React.Component {
                 {showPlanningRSSInfo && <Rss monitor={monitor} />}
                 <div
                     key={cameraClass}
-                    className={`driving-telemetry ${cameraClass}`}
+                    className={compact ? 'compact-telemetry' : `driving-telemetry ${cameraClass}`}
                     aria-label="Driving telemetry"
                 >
                     <div className="telemetry-cluster telemetry-primary">
-                        <AutoMeter
+                        {compact ? (
+                          <strong>{`${speed} km/h`}</strong>
+                        ) : (
+                          <AutoMeter
                             throttlePercent={meters.throttlePercent}
                             brakePercent={meters.brakePercent}
                             speed={meters.speed}
-                        />
+                          />
+                        )}
                     </div>
                     <div className="telemetry-cluster telemetry-secondary">
-                        <Wheel
+                        {!compact && (
+                          <Wheel
                             steeringPercentage={meters.steeringPercentage}
                             steeringAngle={meters.steeringAngle}
                             turnSignal={meters.turnSignal}
-                        />
-                        <div className="telemetry-cell driving-mode-cell">
-                            <span className="telemetry-label">Driving mode</span>
+                          />
+                        )}
+                        <div className={compact ? undefined : 'telemetry-cell driving-mode-cell'}>
+                            {!compact && <span className="telemetry-label">Driving mode</span>}
                             <DrivingMode
-                                drivingMode={meters.drivingMode}
-                                isAutoMode={meters.isAutoMode}
+                              compact={compact}
+                              fresh={compact && meters.telemetryFresh}
+                              drivingMode={meters.drivingMode}
+                              isAutoMode={meters.isAutoMode}
                             />
                         </div>
-                        <div className="telemetry-cell power-gear-cell">
+                        {!compact && (
+                          <div className="telemetry-cell power-gear-cell">
                             <span className="telemetry-label">Power / Gear</span>
                             <div className="power-gear-value">
-                                <Electricity
-                                    electricityPercentage={meters.batteryPercentage}
-                                />
-                                <Gears currentGear={meters.gearLocation} />
+                              <Electricity electricityPercentage={meters.batteryPercentage} />
+                              <Gears currentGear={meters.gearLocation} />
                             </div>
-                        </div>
+                          </div>
+                        )}
                     </div>
                 </div>
-                <div className="scene-signal-status">
-                    <TrafficLightIndicator colorName={trafficSignal.color} />
-                </div>
+                {(!layout || layout.trafficSignal) && (
+                  <div className="scene-signal-status">
+                      <TrafficLightIndicator colorName={trafficSignal.color} />
+                  </div>
+                )}
             </div>
     );
   }

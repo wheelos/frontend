@@ -1,8 +1,6 @@
 import * as THREE from 'three';
 import Stats from 'stats.js';
 
-import Styles from 'styles/main.scss';
-
 import Coordinates from 'renderer/coordinates';
 import AutoDrivingCar from 'renderer/adc';
 import CheckPoints from 'renderer/check_points.js';
@@ -153,7 +151,7 @@ class Renderer {
     );
   }
 
-  initialize(canvasId, width, height, options, cameraData) {
+  initialize(canvasId, width, height, options, cameraData, mapHeightScale = 1) {
     this.options = options;
     this.cameraData = cameraData;
     this.canvasId = canvasId;
@@ -173,7 +171,7 @@ class Renderer {
       // second camera and another full light rig in the same scene. Duplicate
       // lights progressively overexpose the vehicle material from blue to
       // white on every page round trip.
-      this.updateDimension(width, height);
+      this.updateDimension(width, height, mapHeightScale);
       this.renderer.setPixelRatio(window.devicePixelRatio);
       if (container && this.renderer.domElement.parentNode !== container) {
         container.appendChild(this.renderer.domElement);
@@ -197,7 +195,7 @@ class Renderer {
     this.camera.name = 'camera';
     this.scene.add(this.camera);
 
-    this.updateDimension(width, height);
+    this.updateDimension(width, height, mapHeightScale);
     this.renderer.setPixelRatio(window.devicePixelRatio);
 
     container.appendChild(this.renderer.domElement);
@@ -262,12 +260,31 @@ class Renderer {
     }
   }
 
-  updateDimension(width, height) {
-    if (width < Styles.MIN_MAIN_VIEW_WIDTH / 2 && this.dimension.width >= width) {
-      // Reach minimum, do not update camera/renderer dimension anymore.
+  mapFov() {
+    const { fov } = PARAMETERS.camera.Map;
+    if (!this.pluginInteractionLease_ || this.mapHeightScale === 1) {
+      return fov;
+    }
+    // Keep focal length in CSS pixels constant. OrbitControls owns the pose,
+    // target and zoom; deriving from the expanded FOV avoids round-trip drift.
+    const halfAngle = (fov * Math.PI) / 360;
+    return (Math.atan(Math.tan(halfAngle) * this.mapHeightScale) * 360) / Math.PI;
+  }
+
+  updateDimension(width, height, mapHeightScale = 1) {
+    if (!(width > 0 && height > 0)) {
       return;
     }
-
+    this.mapHeightScale = mapHeightScale;
+    if (this.pluginInteractionLease_ && this.options.cameraAngle === 'Map') {
+      this.camera.fov = this.mapFov();
+      this.camera.updateMatrixWorld(true);
+      this.resizingMap = true;
+      window.cancelAnimationFrame(this.resizeFrame);
+      this.resizeFrame = window.requestAnimationFrame(() => {
+        this.resizingMap = false;
+      });
+    }
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
@@ -362,7 +379,7 @@ class Renderer {
       lookAt,
       up,
       quaternion,
-      fov: cameraParameters.fov,
+      fov: pov === 'Map' ? this.mapFov() : cameraParameters.fov,
       near: cameraParameters.near,
       far: cameraParameters.far,
     };
@@ -433,6 +450,12 @@ class Renderer {
       this.controls.enableRotate = !routeEditingActive && !this.pluginInteractionLease_;
       this.lastCameraPov = targetPov;
       this.cameraTransition = null;
+      return;
+    }
+
+    // Reduced motion skips transitions, but must still retain user pan/zoom.
+    if (targetPov === 'Map' && this.pluginInteractionLease_ && this.controls.enabled
+        && !this.cameraTransition) {
       return;
     }
 

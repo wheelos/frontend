@@ -40,6 +40,9 @@ export default class SideBar extends React.Component {
 
     const settings = {};
     const optionNames = [...options.mainSideBarOptions, ...options.secondarySideBarOptions];
+    const hiddenBuiltin = optionNames.find((name) => options[name] && !options.isPageVisible(name));
+    const hiddenPlugin = pluginRegistry.activeSurface
+      && !options.isPageVisible(pluginRegistry.activeSurface.key);
     optionNames.forEach((optionName) => {
       settings[optionName] = {
         label: sidebarLabelMapping[optionName],
@@ -59,11 +62,8 @@ export default class SideBar extends React.Component {
     return (
             <div className="side-bar">
                 <div className="main-panel">
-                    <SideBarButton type="main" {...settings.showTasks} />
-                    <SideBarButton type="main" {...settings.showModuleController} />
-                    <SideBarButton type="main" {...settings.showMenu} />
-                    <SideBarButton type="main" {...settings.showRouteEditingBar} />
-                    <SideBarButton type="main" {...settings.showDataRecorder} />
+                    {options.mainSideBarOptions.filter((name) => options.isPageVisible(name))
+                      .map((name) => <SideBarButton key={name} type="main" {...settings[name]} />)}
                     {pluginNavigationItems.length > 0 && (
                       <div
                         className={`studio-navigation${
@@ -101,11 +101,22 @@ export default class SideBar extends React.Component {
                     )}
                 </div>
                 <div className="sub-button-panel">
-                    <SideBarButton
+                    {(hiddenPlugin || hiddenBuiltin) && (
+                      <SideBarButton
+                        type="sub"
+                        label="Close"
+                        onClick={() => (hiddenPlugin
+                          ? pluginRegistry.requestCloseSurface()
+                          : this.props.store.setOptionStatus(hiddenBuiltin, false))}
+                      />
+                    )}
+                    {options.isPageVisible('showPOI') && (
+                      <SideBarButton
                         type="sub"
                         {...settings.showPOI}
                         active={!options.showRouteEditingBar && options.showPOI}
-                    />
+                      />
+                    )}
                 </div>
                 <ReactTooltip id="sidebar-button" place="right" delayShow={500} />
             </div>

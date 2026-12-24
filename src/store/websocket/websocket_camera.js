@@ -33,7 +33,12 @@ export default class CameraDataWebSocketEndpoint {
       switch (message.type) {
         case 'CameraData':
           if (message) {
+            const previousRatio = STORE.cameraData.imageAspectRatio;
             STORE.cameraData.init(message, RENDERER.coordinates);
+            if (STORE.options.showCameraView
+                && previousRatio !== STORE.cameraData.imageAspectRatio) {
+              STORE.dimension.update();
+            }
           }
           break;
         default:

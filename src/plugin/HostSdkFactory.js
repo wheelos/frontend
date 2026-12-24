@@ -1,20 +1,13 @@
 import { autorun } from 'mobx';
 
 import STORE from 'store';
+import { BUILTIN_SURFACES } from 'store/navigation';
 import WS from 'store/websocket';
 
 import PLUGIN_GATEWAY from './PluginGateway';
 import PLUGIN_INTERACTIONS from './InteractionManager';
 import SceneFacade from './SceneFacade';
 import { pluginHttpUrl } from './url';
-
-const BUILTIN_SURFACES = Object.freeze({
-  tasks: 'showTasks',
-  modules: 'showModuleController',
-  layers: 'showMenu',
-  route: 'showRouteEditingBar',
-  recorder: 'showDataRecorder',
-});
 
 const MAP_SELECTION_TIMEOUT_MS = 15000;
 
@@ -190,9 +183,10 @@ class PluginHostContextImpl {
       },
       openBuiltin: async (surfaceId) => {
         const option = BUILTIN_SURFACES[surfaceId];
-        if (!option) {
+        if (!Object.prototype.hasOwnProperty.call(BUILTIN_SURFACES, surfaceId)) {
           throw new Error(`Unknown Dreamview surface: ${surfaceId}`);
         }
+        if (STORE.options.isPageDisabled(option)) return false;
         const closed = await STORE.pluginRegistry.requestCloseSurface();
         if (!closed) {
           return false;
@@ -307,9 +301,28 @@ class PluginHostContextImpl {
       });
   }
 
-  beginSurface() {
+  beginSurface(contribution, activation) {
     this.endSurface();
     this.surfaceActive = true;
+    if (contribution.kind !== 'workspaces') {
+      return this;
+    }
+    // Keep the activation in a closure, never on the reusable package host.
+    const { key } = contribution;
+    const host = Object.create(this);
+    let active = true;
+    this.surfaceCleanups.add(() => { active = false; });
+    host.workspace = {
+      ...this.workspace,
+      acquireLayout: (initial) => {
+        if (!active) {
+          throw new Error('Workspace activation has ended');
+        }
+        const lease = STORE.pluginRegistry.acquireLayout(this.plugin.id, key, activation, initial);
+        return { update: lease.update, release: this.track(lease.release, 'surface') };
+      },
+    };
+    return host;
   }
 
   endSurface() {

@@ -17,8 +17,8 @@ export default class PluginLifecycleHost extends React.Component {
     // relying on an observer render to drive the extension lifecycle.
     this.disposeSurfaceReaction = reaction(
       () => {
-        const current = this.props.store.pluginRegistry.activeSurface;
-        return current && current.key;
+        const registry = this.props.store.pluginRegistry;
+        return registry.activeSurface && !registry.extensionError ? registry.activation : null;
       },
       () => this.syncSurface(),
       { fireImmediately: true },
@@ -36,24 +36,27 @@ export default class PluginLifecycleHost extends React.Component {
 
   async syncSurface() {
     const { pluginRegistry } = this.props.store;
-    const contribution = pluginRegistry.activeSurface;
+    const { activeSurface: contribution, activation } = pluginRegistry;
     const sequence = ++this.loadSequence;
-    if (!contribution) {
+    const isCurrent = () => sequence === this.loadSequence
+      && activation === pluginRegistry.activation && !pluginRegistry.extensionError;
+    if (!contribution || pluginRegistry.extensionError) {
       await FRONTEND_PLUGIN_RUNTIME.leave();
       return;
     }
-    pluginRegistry.setExtensionLoading(true);
     try {
-      const extension = await FRONTEND_PLUGIN_RUNTIME.enter(contribution);
-      if (sequence !== this.loadSequence) {
+      const extension = await FRONTEND_PLUGIN_RUNTIME.enter(contribution, activation, isCurrent);
+      if (!isCurrent()) {
         return;
       }
       const slots = extension && extension.getSlots
         ? await extension.getSlots() : [];
-      pluginRegistry.setActiveExtension(extension, slots);
+      if (isCurrent()) {
+        pluginRegistry.setActiveExtension(extension, slots);
+      }
     } catch (error) {
-      if (sequence === this.loadSequence) {
-        pluginRegistry.setExtensionError(error);
+      if (isCurrent()) {
+        pluginRegistry.setExtensionError(activation, error);
       }
     }
   }

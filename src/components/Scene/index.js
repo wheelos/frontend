@@ -17,16 +17,19 @@ export default class Scene extends React.Component {
   }
 
   componentDidMount() {
-    RENDERER.initialize('canvas', this.props.width, this.props.height,
-      this.props.options, this.props.store.cameraData);
+    const {
+      width, height, options, store, mapHeightScale,
+    } = this.props;
+    RENDERER.initialize('canvas', width, height, options, store.cameraData, mapHeightScale);
   }
 
   componentWillUpdate(nextProps) {
-    if (nextProps.width !== this.props.width
-            || nextProps.height !== this.props.height) {
+    const { width, height, mapHeightScale } = this.props;
+    if (nextProps.width !== width || nextProps.height !== height
+        || nextProps.mapHeightScale !== mapHeightScale) {
       // The dimension of the renderer should always be consistent with
       // the dimension of this component.
-      RENDERER.updateDimension(nextProps.width, nextProps.height);
+      RENDERER.updateDimension(nextProps.width, nextProps.height, nextProps.mapHeightScale);
     }
 
     if (nextProps.themeMode !== this.lastThemeMode) {

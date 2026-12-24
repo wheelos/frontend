@@ -31,6 +31,7 @@ class SceneView extends React.Component {
                 <Scene
                     width={dimension.scene.width}
                     height={dimension.scene.height}
+                    mapHeightScale={dimension.mapHeightScale}
                     options={options}
                     themeMode={options.themeMode}
                     shouldDisplayOnRight={dimension.shouldDivideSceneAndMapSpace}
@@ -48,6 +49,7 @@ class SceneView extends React.Component {
                   : (
                         <StatusBar
                             meters={meters}
+                            layout={dimension.workspaceLayout}
                             trafficSignal={trafficSignal}
                             showNotification={!options.showTasks}
                             showPlanningRSSInfo={options.showPlanningRSSInfo}

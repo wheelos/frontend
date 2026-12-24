@@ -59,7 +59,7 @@ class DreamviewStore {
 
     @observable teleop = new Teleop();
 
-    @observable dimension = new Dimension(this.hmi, this.options);
+    @observable dimension = new Dimension(this.hmi, this.options, this.cameraData);
 
     @observable pluginRegistry = new PluginRegistryStore(this);
 
@@ -108,6 +108,8 @@ class DreamviewStore {
     }
 
     handleOptionToggle(option, pluginLeaveApproved = false) {
+      // A blocked shortcut or automatic request must preserve the active plugin.
+      if (!this.options[option] && this.options.isPageDisabled(option)) return;
       if (
         this.pluginRegistry.activeSurface
         && (this.options.mainSideBarOptions.includes(option)

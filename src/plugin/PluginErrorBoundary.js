@@ -10,7 +10,12 @@ export default class PluginErrorBoundary extends React.Component {
 
   componentDidCatch(error, info) {
     this.setState({ error });
-    PLUGIN_INTERACTIONS.releasePlugin(this.props.pluginId);
+    if (this.props.onError) {
+      // The registry checks the activation before tearing down the surface.
+      this.props.onError(error);
+    } else {
+      PLUGIN_INTERACTIONS.releasePlugin(this.props.pluginId);
+    }
     console.error(`Plugin UI crashed: ${this.props.pluginId}`, error, info);
   }
 

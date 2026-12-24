@@ -16,7 +16,12 @@ export default class DrivingMode extends React.PureComponent {
   }
 
   render() {
-    const { drivingMode, isAutoMode } = this.props;
+    const {
+      drivingMode, isAutoMode, compact, fresh,
+    } = this.props;
+    if (compact) {
+      return <span>{fresh ? drivingMode : 'UNKNOWN'}</span>;
+    }
 
     return (
             <div className={classNames({

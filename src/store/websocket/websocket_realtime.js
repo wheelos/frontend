@@ -166,6 +166,7 @@ export default class RealtimeWebSocketEndpoint {
     };
     this.websocket.onclose = (event) => {
       STORE.trafficSigns.clear();
+      STORE.meters.expireTelemetry();
       console.log(`WebSocket connection closed, close_code: ${event.code}`);
 
       // If connection has been lost for more than 10 sec, send the error message every 2 sec

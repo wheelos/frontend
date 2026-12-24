@@ -12,6 +12,7 @@ class FrontendPluginRuntime {
   constructor() {
     this.packages = new Map();
     this.current = null;
+    this.leaving = Promise.resolve();
   }
 
   async activatePackage(plugin) {
@@ -47,8 +48,11 @@ class FrontendPluginRuntime {
     record.activatedExtensions.add(extension);
   }
 
-  async enter(contribution) {
+  async enter(contribution, activation, isCurrent) {
     await this.leave();
+    if (!isCurrent()) {
+      return null;
+    }
     const plugin = {
       id: contribution.pluginId,
       name: contribution.pluginName,
@@ -56,34 +60,49 @@ class FrontendPluginRuntime {
       frontend: contribution.frontend,
     };
     const record = await this.activatePackage(plugin);
-    record.context.beginSurface();
-    try {
-      const module = await loadRemoteModule(contribution.frontend, contribution.module, contribution.pluginVersion);
-      const extension = normalizeExport(module);
-      await this.activateExtension(record, extension);
-      if (extension && extension.onEnter) {
-        await extension.onEnter({
-          host: record.context,
-          contribution,
-          route: window.location.pathname,
-          params: {},
-          query: Object.fromEntries(new URLSearchParams(window.location.search)),
-        });
-      }
-      this.current = { contribution, record, extension };
-      return extension;
-    } catch (error) {
-      record.context.endSurface();
-      throw error;
+    if (!isCurrent()) {
+      return null;
     }
+    const module = await loadRemoteModule(plugin.frontend, contribution.module, plugin.version);
+    if (!isCurrent()) {
+      return null;
+    }
+    const extension = normalizeExport(module);
+    const host = record.context.beginSurface(contribution, activation);
+    // Track the context even while activation is pending. Only run onLeave
+    // once the extension has reached its entry hook.
+    const surface = { contribution, record, extension: null };
+    this.current = surface;
+    await this.activateExtension(record, extension);
+    if (!isCurrent()) {
+      return null;
+    }
+    surface.extension = extension;
+    if (extension && extension.onEnter) {
+      await extension.onEnter({
+        host,
+        contribution,
+        route: window.location.pathname,
+        params: {},
+        query: Object.fromEntries(new URLSearchParams(window.location.search)),
+      });
+    }
+    return extension;
   }
 
-  async leave() {
-    if (!this.current) {
-      return;
+  leave() {
+    if (this.current) {
+      const previous = this.current;
+      this.current = null;
+      // A second switch must also wait for the outgoing context's endSurface.
+      this.leaving = FrontendPluginRuntime.leaveSurface(previous).catch((error) => {
+        previous.record.context.logger.error(`Failed to leave ${previous.contribution.key}`, error);
+      });
     }
-    const { extension, record } = this.current;
-    this.current = null;
+    return this.leaving;
+  }
+
+  static async leaveSurface({ extension, record }) {
     try {
       if (extension && extension.onLeave) {
         await extension.onLeave();

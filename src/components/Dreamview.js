@@ -72,6 +72,7 @@ export default class Dreamview extends React.Component {
     const { dimension, options, hmi } = this.props.store;
     const { isPaneResizing } = this.state;
     const { currentVehicleType } = hmi;
+    const paneStyle = dimension.workspaceLayout ? { height: dimension.pane.height } : undefined;
 
     return (
             <ConfigProvider getPopupContainer={(node) => {
@@ -87,9 +88,11 @@ export default class Dreamview extends React.Component {
                 <div
                     className={[
                       'pane-container',
+                      dimension.workspaceLayout ? 'workspace-layout' : '',
                       options.showMonitor ? 'monitor-visible' : '',
                       isPaneResizing ? 'pane-resizing' : '',
                     ].filter(Boolean).join(' ')}
+                    style={paneStyle}
                 >
                     <SplitPane
                         split="vertical"

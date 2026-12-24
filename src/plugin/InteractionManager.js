@@ -8,6 +8,36 @@ class InteractionManager {
     this.sequence = 0;
   }
 
+  // A deep link can open the workspace before Scene mounts or the asynchronous
+  // vehicle mesh is available. Reserve ownership, but leave the camera alone.
+  waitForScene() {
+    return new Promise((resolve, reject) => {
+      let frame = null;
+      const finish = (error) => {
+        clearTimeout(timer);
+        window.cancelAnimationFrame(frame);
+        this.cancelWait = null;
+        if (error) {
+          reject(error);
+        } else {
+          resolve();
+        }
+      };
+      const timer = setTimeout(() => finish(new Error('Map initialization timed out')), 30000);
+      this.cancelWait = () => finish(new Error('Scene interaction cancelled'));
+      const check = () => {
+        const canvas = document.getElementById('canvas');
+        if (canvas && RENDERER.initialized && RENDERER.adc.mesh
+            && RENDERER.renderer.domElement.parentNode === canvas) {
+          finish();
+        } else {
+          frame = window.requestAnimationFrame(check);
+        }
+      };
+      check();
+    });
+  }
+
   async acquire(pluginId, provider) {
     if (!provider || !provider.id) {
       throw new Error('An interaction provider must declare an id');
@@ -18,23 +48,27 @@ class InteractionManager {
       );
     }
     this.releaseActive();
-    const previousRouteEditing = Boolean(STORE.options.showRouteEditingBar);
-    const previousCameraAngle = STORE.options.cameraAngle;
-    if (previousRouteEditing) {
-      STORE.setOptionStatus('showRouteEditingBar', false);
-    }
-    STORE.options.selectCamera('Map');
-    RENDERER.setPluginInteractionLease(true);
-    const token = ++this.sequence;
-    this.active = {
-      pluginId,
-      provider,
-      token,
-      previousCameraAngle,
-      previousRouteEditing,
-    };
-    this.attach();
+    this.sequence += 1;
+    const token = this.sequence;
+    const owner = { pluginId, provider, token };
+    this.active = owner;
     try {
+      await this.waitForScene();
+      if (this.active !== owner) {
+        throw new Error('Scene interaction cancelled');
+      }
+      owner.previousRouteEditing = Boolean(STORE.options.showRouteEditingBar);
+      owner.previousCameraAngle = STORE.options.cameraAngle;
+      owner.engaged = true;
+      if (owner.previousRouteEditing) {
+        STORE.setOptionStatus('showRouteEditingBar', false);
+      }
+      STORE.options.selectCamera('Map');
+      if (owner.previousCameraAngle === 'CameraView') {
+        STORE.dimension.update();
+      }
+      RENDERER.setPluginInteractionLease(true);
+      this.attach();
       if (provider.activate) {
         await provider.activate({ pluginId });
       }
@@ -87,10 +121,20 @@ class InteractionManager {
 
   dispatchPointer(method, event) {
     const provider = this.active && this.active.provider;
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (method === 'onPointerDown') {
+      this.active.skipGesture = RENDERER.resizingMap
+        || Math.abs(rect.width - RENDERER.dimension.width) > 1
+        || Math.abs(rect.height - RENDERER.dimension.height) > 1;
+    }
+    if (this.active.skipGesture && method !== 'onPointerMove') {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (!provider || typeof provider[method] !== 'function') {
       return;
     }
-    const rect = event.currentTarget.getBoundingClientRect();
     const sceneEvent = {
       screenX: event.clientX - rect.left,
       screenY: event.clientY - rect.top,
@@ -142,8 +186,14 @@ class InteractionManager {
     if (!this.active) {
       return;
     }
-    const active = this.active;
+    const { active } = this;
     this.active = null;
+    if (!active.engaged) {
+      if (this.cancelWait) {
+        this.cancelWait();
+      }
+      return;
+    }
     this.listeners.splice(0).forEach((remove) => remove());
     const canvas = document.getElementById('canvas');
     if (canvas) {
@@ -152,6 +202,9 @@ class InteractionManager {
     RENDERER.setPluginInteractionLease(false);
     if (active.previousCameraAngle) {
       STORE.options.selectCamera(active.previousCameraAngle);
+      if (active.previousCameraAngle === 'CameraView') {
+        STORE.dimension.update();
+      }
     }
     if (active.previousRouteEditing) {
       STORE.setOptionStatus('showRouteEditingBar', true);

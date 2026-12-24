@@ -78,9 +78,29 @@ export default class Dimension {
       size: MAP_SIZE.DEFAULT,
     };
 
-    constructor(hmi, options) {
+    @observable.ref workspaceLayout = null;
+
+    constructor(hmi, options, cameraData) {
       this.hmi = hmi;
       this.options = options;
+      this.cameraData = cameraData;
+    }
+
+    @computed get expandedMainHeight() {
+      const heightRatio = OFFLINE_PLAYBACK ? 0.65 : 0.60;
+      const maxHeight = this.isSmallScreen()
+        ? MAX_TOOL_VIEW_HEIGHT_IN_PX.small : MAX_TOOL_VIEW_HEIGHT_IN_PX.large;
+      return Math.max(this.pane.height - maxHeight, this.pane.height * heightRatio);
+    }
+
+    @computed get miniDock() {
+      const dock = this.workspaceLayout && this.workspaceLayout.bottomDock;
+      return dock && dock.mode === 'mini' ? dock : null;
+    }
+
+    @computed get mapHeightScale() {
+      return this.miniDock && !this.options.showCameraView && this.expandedMainHeight > 0
+        ? this.scene.height / this.expandedMainHeight : 1;
     }
 
     isSmallScreen() {
@@ -119,12 +139,9 @@ export default class Dimension {
     @action updateMainDimension() {
       this.main.height = this.pane.height;
       if (this.options.showTools) {
-        const heightRatio = OFFLINE_PLAYBACK ? 0.65 : 0.60;
-        const maxHeight = this.isSmallScreen()
-          ? MAX_TOOL_VIEW_HEIGHT_IN_PX.small : MAX_TOOL_VIEW_HEIGHT_IN_PX.large;
-        this.main.height = Math.max(
-          this.pane.height - maxHeight,
-          this.pane.height * heightRatio);
+        this.main.height = this.miniDock
+          ? Math.max(1, this.pane.height - this.miniDock.miniHeight)
+          : this.expandedMainHeight;
       }
 
       let widthOffset = 0;
@@ -145,7 +162,10 @@ export default class Dimension {
       } else if (this.options.showCameraView) {
         // Align the aspect ratio of 3D scene's to camera image's
         // for visual comparison between the two layers.
-        height = parent.width / this.cameraData.imageAspectRatio;
+        const ratio = this.cameraData.imageAspectRatio;
+        if (Number.isFinite(ratio) && ratio > 0) {
+          height = parent.width / ratio;
+        }
       } else if (this.shouldDivideSceneAndMapSpace) {
         width = parent.width / 2;
       }
@@ -186,7 +206,7 @@ export default class Dimension {
       this.update();
     }
 
-    update() {
+    @action update() {
       this.updatePaneDimension();
       this.updateMainDimension();
       this.updateSceneDimension();

@@ -91,7 +91,8 @@ export default class RouteEditingMenu extends React.Component {
     return (
             <div className="route-editing-bar">
                 <div className="editing-panel">
-                    <RouteEditingButton
+                    {this.props.store.options.isPageVisible('showPOI') && (
+                      <RouteEditingButton
                         label="Use Saved POI"
                         icon={addPoiIcon}
                         onClick={() => {
@@ -107,7 +108,8 @@ export default class RouteEditingMenu extends React.Component {
                           this.setState({ requestError: '' });
                           this.props.store.handleOptionToggle('showPOI');
                         }}
-                    />
+                      />
+                    )}
                     <RouteEditingButton
                         label="Remove Last Point"
                         icon={removeLastIcon}
