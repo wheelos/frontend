@@ -532,27 +532,31 @@ export default class PerceptionObstacles {
       this.laneMarkers = [];
     }
 
-    if (STORE.options.showPerceptionLaneMarker) {
-      const adc = world.autoDrivingCar;
-      for (const name in world.laneMarker) {
-        const absolutePoints = calculateLaneMarkerPoints(adc, world.laneMarker[name]);
-        if (absolutePoints.length) {
-          const offsetPoints = absolutePoints.map(
-            (point) => coordinates.applyOffset(point));
-          const mesh = drawPolylineBandFromPoints(
-            offsetPoints,
-            0.15,
-            0x30A5FF,
-            4,
-            0.94,
-            false,
-          );
-          mesh.renderOrder = 5;
-          scene.add(mesh);
-          this.laneMarkers.push(mesh);
-        }
-      }
+    const { autoDrivingCar, laneMarker } = world;
+    if (!STORE.options.showPerceptionLaneMarker || !laneMarker || !autoDrivingCar) {
+      return;
     }
+
+    const drawMarker = (marker, color) => {
+      if (!marker || !Number.isFinite(marker.viewRange) || marker.viewRange <= 1) {
+        return;
+      }
+      const points = calculateLaneMarkerPoints(autoDrivingCar, marker);
+      const offsetPoints = points.map((point) => coordinates.applyOffset(point));
+      const mesh = drawPolylineBandFromPoints(offsetPoints, 0.15, color, 4, 0.94, false);
+      mesh.renderOrder = 5;
+      scene.add(mesh);
+      this.laneMarkers.push(mesh);
+    };
+
+    [laneMarker.leftLaneMarker, laneMarker.rightLaneMarker].forEach((marker) => {
+      drawMarker(marker, 0x30A5FF);
+    });
+
+    // Each adjacent side is a repeated LaneMarker field.
+    const drawAdjacent = (marker) => drawMarker(marker, 0x8FD5FF);
+    _.forEach(laneMarker.nextLeftLaneMarker, drawAdjacent);
+    _.forEach(laneMarker.nextRightLaneMarker, drawAdjacent);
   }
 
   animate(timestamp, camera, viewportHeight, hoverPoint) {
